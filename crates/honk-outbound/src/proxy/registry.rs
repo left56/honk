@@ -12,6 +12,7 @@ use super::hysteria2::Hysteria2Handler;
 use super::juicity::JuicityHandler;
 use super::shadowsocks::ShadowsocksHandler;
 use super::socks5::Socks5Handler;
+use super::ssh::SshHandler;
 use super::trojan::TrojanHandler;
 use super::tuic::TuicHandler;
 #[cfg(feature = "rprx")]
@@ -206,6 +207,8 @@ impl ProxyRegistry {
                 .with_shared(socks5.clone())
                 .with_probeable(socks5),
         );
+        let ssh = Arc::new(SshHandler::new());
+        registry.register(ProtocolEntry::new(NodeProtocol::Ssh, ssh.clone()).with_probeable(ssh));
         let direct = Arc::new(DirectHandler::new());
         registry.register(
             ProtocolEntry::new(NodeProtocol::Direct, direct.clone())

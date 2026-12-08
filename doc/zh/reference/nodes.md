@@ -13,6 +13,12 @@ node {
 }
 ```
 
+## SSH
+
+密码认证使用 `ssh://alice:password@host:22?host_key=SHA256:...`；私钥认证省略密码，设置 `private_key_path`（OpenSSH 私钥的绝对路径），并可设置 `passphrase`。查询参数和凭据需要百分号编码。默认端口为 22。SSH 仅支持 TCP 转发，可以作为链的首跳。
+
+必须设置 `host_key`：填写服务端公钥的无填充 SHA256 指纹，或显式设置 `host_key=insecure` 跳过服务端身份验证。跳过验证会使连接面临冒充和凭据截获风险。对应的结构化字段为 `ssh_host_key`、`ssh_private_key_path` 和 `ssh_private_key_passphrase`。
+
 ## 字段
 
 Node 模型包含下列字段。分享链接会从协议方案、userinfo、地址部分、片段和查询参数填充供用户配置的字段；其余字段由结构化 loader、导入或运行时填充。这些字段都不是 dae `node {}` 里的独立 key；节点写成带标签的链接或[链式节点](#链式节点)，见 [`node {}` 声明](#node--声明)。
@@ -324,6 +330,7 @@ Auto、native、XUDP、Mux.Cool 与关闭 UDP 的节点 ID 不变。直接选择
 | `vmess` | — | 是 | 可配置* | AEAD，可显式开启 UoT v2；TCP/WS/gRPC/XHTTP 与 REALITY；handler 需要 `rprx` |
 | `vless` | — | 是 | 可配置* | 原生 UDP、UoT v2、H2MUX、XUDP、Mux.Cool、Encryption、REALITY 与 Vision；handler 需要 `rprx` |
 | `socks5` | — | 是 | 是 | CONNECT 与 UDP ASSOCIATE |
+| `ssh` | — | 是 | 否 | TCP 转发；需要主机密钥指纹或显式不安全模式 |
 | `hysteria2` | — | 是 | 是 | QUIC/H3、salamander、brutal/BBR 与端口跳跃 |
 | `tuic` | — | 是 | 是 | QUIC 上的 TUIC v5 |
 | `juicity` | — | 是 | 是 | QUIC 上的 Juicity |
@@ -899,7 +906,7 @@ honk 像连接其他节点一样连接入口的服务器。之后每一跳都在
 
 ## 分享链接 scheme
 
-XHTTP 以外，未知查询 key 会被忽略，因此拼错 key 名不会报错。XHTTP 链接拒绝未知 key，VLESS 拒绝上文列出的第三方写法。
+XHTTP 和 SSH 以外，未知查询 key 会被忽略，因此拼错 key 名不会报错。XHTTP 和 SSH 链接拒绝未知 key，VLESS 拒绝上文列出的第三方写法。
 
 | Scheme | 格式与映射 |
 | --- | --- |
@@ -912,6 +919,7 @@ XHTTP 以外，未知查询 key 会被忽略，因此拼错 key 名不会报错�
 | `tuic://` | 上述 TUIC userinfo 与 QUIC 调优 |
 | `juicity://` | Juicity userinfo 与共用 QUIC/TLS 查询参数 |
 | `socks5://` | SOCKS5 userinfo；也接受 `socks4://` 和 `socks4a://`，但仍使用 SOCKS5 协议，因此不能连接仅支持 SOCKS4 的服务端 |
+| `ssh://` | SSH userinfo 和必填的 `host_key`；参见 [SSH](#ssh) |
 
 明文 `method:password` userinfo 中的方法本身可以是 Base64，例如 `ss://YWVzLTEyOC1nY20=:password@host:port`。无法得到方法和密码的 userinfo 会整体作为密码，方法回退到 `aes-128-gcm`。
 

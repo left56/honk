@@ -150,6 +150,10 @@ impl Node {
         if let Some(config) = ss_config {
             node.outbound = OutboundConfig::Shadowsocks(config);
         }
+        if node.ssh().is_some() {
+            apply_ssh_url(&mut node, &url, source)?;
+            return Ok(node);
+        }
         let query = options::parse_query(&url, node.protocol(), shadowrocket, source)?;
         node.name = url
             .fragment()
@@ -185,6 +189,7 @@ fn invalid_link(source: &SourceRef) -> DetailedConfigError {
 fn node_from_url(url: &url::Url, source: &SourceRef) -> Result<Node, DetailedConfigError> {
     let outbound = match url.scheme() {
         "socks5" | "socks4" | "socks4a" => OutboundConfig::Socks5(Default::default()),
+        "ssh" => OutboundConfig::Ssh(Default::default()),
         "ss" => OutboundConfig::Shadowsocks(Default::default()),
         "trojan" => OutboundConfig::Trojan(Default::default()),
         "anytls" => OutboundConfig::AnyTls(Default::default()),
@@ -199,7 +204,7 @@ fn node_from_url(url: &url::Url, source: &SourceRef) -> Result<Node, DetailedCon
                 "unknown-protocol",
                 source.clone(),
                 SettingPath::new("config").field("protocol"),
-                "unknown node protocol; expected socks5, socks4, socks4a, ss, trojan, anytls, vmess, vless, hysteria2, hysteria, hy2, tuic or juicity",
+                "unknown node protocol; expected socks5, socks4, socks4a, ssh, ss, trojan, anytls, vmess, vless, hysteria2, hysteria, hy2, tuic or juicity",
             ));
         }
     };
@@ -210,6 +215,7 @@ fn node_from_url(url: &url::Url, source: &SourceRef) -> Result<Node, DetailedCon
     let port = match url.port() {
         Some(0) => return Err(invalid_link(source)),
         Some(port) => port,
+        None if url.scheme() == "ssh" => 22,
         None => 443,
     };
     let mut node = Node {
@@ -232,6 +238,10 @@ fn node_from_url(url: &url::Url, source: &SourceRef) -> Result<Node, DetailedCon
         let single = || percent_decode_credential(raw_password.or(raw_username), source);
         match &mut node.outbound {
             OutboundConfig::Socks5(config) => {
+                config.username = username()?;
+                config.password = password()?;
+            }
+            OutboundConfig::Ssh(config) => {
                 config.username = username()?;
                 config.password = password()?;
             }
@@ -264,6 +274,60 @@ fn node_from_url(url: &url::Url, source: &SourceRef) -> Result<Node, DetailedCon
         }
     }
     Ok(node)
+}
+
+fn apply_ssh_url(
+    node: &mut Node,
+    url: &url::Url,
+    source: &SourceRef,
+) -> Result<(), DetailedConfigError> {
+    let invalid = || {
+        options::query_error(
+            source,
+            &["ssh"],
+            "invalid-config-value",
+            "unsupported or conflicting SSH link option",
+        )
+    };
+    if !matches!(url.path(), "" | "/") {
+        return Err(invalid());
+    }
+    let mut host_key = None;
+    let mut private_key_path = None;
+    let mut passphrase = None;
+    let mut remark = None;
+    for segment in url
+        .query()
+        .unwrap_or("")
+        .split('&')
+        .filter(|s| !s.is_empty())
+    {
+        let (key, value) = segment.split_once('=').unwrap_or((segment, ""));
+        let key = String::from_utf8(form_decode_bytes(key)).map_err(|_| invalid())?;
+        let value = String::from_utf8(form_decode_bytes(value)).map_err(|_| invalid())?;
+        let slot = match key.as_str() {
+            "host_key" => &mut host_key,
+            "private_key_path" => &mut private_key_path,
+            "passphrase" => &mut passphrase,
+            "remark" => &mut remark,
+            _ => return Err(invalid()),
+        };
+        if slot.as_ref().is_some_and(|previous| previous != &value) {
+            return Err(invalid());
+        }
+        *slot = Some(value);
+    }
+    node.name = url
+        .fragment()
+        .map(percent_decode_str)
+        .filter(|name| !name.is_empty())
+        .or_else(|| remark.filter(|name: &String| !name.is_empty()))
+        .unwrap_or_else(|| format!("ssh-{}", node.host));
+    let config = node.ssh_mut().expect("SSH URL has SSH config");
+    config.host_key = host_key;
+    config.private_key_path = private_key_path;
+    config.private_key_passphrase = passphrase;
+    Ok(())
 }
 
 /// Parse a `vmess://` share link: base64 of a JSON object (v2rayN schema).

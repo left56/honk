@@ -14,8 +14,8 @@ use crate::types::NodeProtocol;
 
 use super::{
     AnyTlsConfig, Hysteria2Config, JuicityConfig, Node, OutboundConfig, QuicOptions,
-    ShadowsocksConfig, Socks5Config, StreamTransportOptions, TlsOptions, TrojanConfig, TuicConfig,
-    VlessConfig, VlessMultiplex, VlessUdpEncoding, VmessConfig,
+    ShadowsocksConfig, Socks5Config, SshConfig, StreamTransportOptions, TlsOptions, TrojanConfig,
+    TuicConfig, VlessConfig, VlessMultiplex, VlessUdpEncoding, VmessConfig,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -86,6 +86,12 @@ struct FlatNode {
     username: Option<String>,
     #[serde(default)]
     password: Option<String>,
+    #[serde(default)]
+    ssh_host_key: Option<String>,
+    #[serde(default)]
+    ssh_private_key_path: Option<String>,
+    #[serde(default)]
+    ssh_private_key_passphrase: Option<String>,
     #[serde(default)]
     encryption: Option<String>,
     #[serde(default)]
@@ -320,6 +326,7 @@ impl FlatNode {
                     || !matches!(
                         self.protocol,
                         NodeProtocol::Socks5
+                            | NodeProtocol::Ssh
                             | NodeProtocol::Trojan
                             | NodeProtocol::VLess
                             | NodeProtocol::Hysteria2
@@ -545,6 +552,45 @@ impl FlatNode {
     ) -> Result<Node, crate::error::DetailedConfigError> {
         self.resolve_credential_aliases()
             .map_err(|error| error.into_detailed(source.clone(), setting.clone()))?;
+        if self.protocol != NodeProtocol::Ssh
+            && (self.ssh_host_key.is_some()
+                || self.ssh_private_key_path.is_some()
+                || self.ssh_private_key_passphrase.is_some())
+        {
+            return Err(semantic_error(
+                source,
+                setting.clone().field("ssh_host_key"),
+                "SSH settings require an SSH node",
+            ));
+        }
+        if self.protocol == NodeProtocol::Ssh
+            && (self.tls
+                || self.skip_cert_verify
+                || self.sni.is_some()
+                || !self.tls_alpn.is_empty()
+                || self.tls_pin_sha256.is_some()
+                || self.ech_enabled
+                || self.ech_config.is_some()
+                || self.ech_config_path.is_some()
+                || self.reality_public_key.is_some()
+                || self.reality_short_id.is_some()
+                || self.reality_spider_x.is_some()
+                || self.transport != "tcp"
+                || self.xhttp.is_some()
+                || self.network.is_some()
+                || self.ws_path.is_some()
+                || self.ws_host.is_some()
+                || !self.ws_headers.is_empty()
+                || self.grpc_service.is_some()
+                || self.quic_mtu.is_some()
+                || self.quic_disable_mtu_discovery.is_some())
+        {
+            return Err(semantic_error(
+                source,
+                setting.clone(),
+                "SSH does not support TLS, packet-network, or stream-transport options",
+            ));
+        }
         if self.protocol == NodeProtocol::VLess && self.vless_mode != RawVlessMode::Missing {
             return Err(crate::error::DetailedConfigError::new(
                 crate::error::ErrorCategory::Validation,
@@ -667,6 +713,13 @@ impl FlatNode {
                 username: flat.username.take(),
                 password: flat.password.take(),
             }),
+            NodeProtocol::Ssh => OutboundConfig::Ssh(SshConfig {
+                username: flat.username.take(),
+                password: flat.password.take(),
+                private_key_path: flat.ssh_private_key_path.take(),
+                private_key_passphrase: flat.ssh_private_key_passphrase.take(),
+                host_key: flat.ssh_host_key.take(),
+            }),
             NodeProtocol::Hysteria2 => OutboundConfig::Hysteria2(Hysteria2Config {
                 auth: flat.hy2_auth.take(),
                 obfs: flat.hy2_obfs.take(),
@@ -753,6 +806,12 @@ struct WireOptions<'a> {
     port: u16,
     username: Option<&'a str>,
     password: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ssh_host_key: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ssh_private_key_path: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ssh_private_key_passphrase: Option<&'a str>,
     encryption: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     vless_mode: Option<&'a str>,
@@ -898,6 +957,13 @@ impl<'a> WireOptions<'a> {
             OutboundConfig::Socks5(config) => {
                 wire.username = config.username.as_deref();
                 wire.password = config.password.as_deref();
+            }
+            OutboundConfig::Ssh(config) => {
+                wire.username = config.username.as_deref();
+                wire.password = config.password.as_deref();
+                wire.ssh_host_key = config.host_key.as_deref();
+                wire.ssh_private_key_path = config.private_key_path.as_deref();
+                wire.ssh_private_key_passphrase = config.private_key_passphrase.as_deref();
             }
             OutboundConfig::Hysteria2(config) => {
                 wire.username = config.auth.as_deref();

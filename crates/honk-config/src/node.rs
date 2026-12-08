@@ -163,6 +163,7 @@ impl Node {
             | OutboundConfig::Tuic(_)
             | OutboundConfig::Juicity(_)
             | OutboundConfig::AnyTls(_)
+            | OutboundConfig::Ssh(_)
             | OutboundConfig::Direct
             | OutboundConfig::Block
             | OutboundConfig::Chain(_) => false,
@@ -303,6 +304,20 @@ impl Node {
     pub fn socks5_mut(&mut self) -> Option<&mut Socks5Config> {
         match &mut self.outbound {
             OutboundConfig::Socks5(config) => Some(config),
+            _ => None,
+        }
+    }
+
+    pub fn ssh(&self) -> Option<&SshConfig> {
+        match &self.outbound {
+            OutboundConfig::Ssh(config) => Some(config),
+            _ => None,
+        }
+    }
+
+    pub fn ssh_mut(&mut self) -> Option<&mut SshConfig> {
+        match &mut self.outbound {
+            OutboundConfig::Ssh(config) => Some(config),
             _ => None,
         }
     }

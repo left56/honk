@@ -243,6 +243,9 @@ impl Node {
     }
 
     fn validate_protocol_inner(&self) -> Result<(), ValidationFailure> {
+        if let Some(config) = self.ssh() {
+            config.validate()?;
+        }
         if let Some(transport) = self.transport() {
             transport
                 .check()

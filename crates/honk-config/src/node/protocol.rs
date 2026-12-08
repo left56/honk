@@ -196,6 +196,92 @@ pub struct Socks5Config {
     pub password: Option<String>,
 }
 
+#[derive(Clone, PartialEq, Default)]
+pub struct SshConfig {
+    pub username: Option<String>,
+    pub password: Option<String>,
+    pub private_key_path: Option<String>,
+    pub private_key_passphrase: Option<String>,
+    pub host_key: Option<String>,
+}
+
+impl std::fmt::Debug for SshConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SshConfig")
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .field("private_key_path", &self.private_key_path)
+            .field(
+                "private_key_passphrase",
+                &self.private_key_passphrase.as_ref().map(|_| "<redacted>"),
+            )
+            .field("host_key", &self.host_key)
+            .finish()
+    }
+}
+
+impl SshConfig {
+    pub fn host_key_sha256(&self) -> Option<[u8; 32]> {
+        use base64::Engine as _;
+        let encoded = self.host_key.as_deref()?.strip_prefix("SHA256:")?;
+        let decoded = base64::engine::general_purpose::STANDARD_NO_PAD
+            .decode(encoded)
+            .ok()?;
+        if base64::engine::general_purpose::STANDARD_NO_PAD.encode(&decoded) != encoded {
+            return None;
+        }
+        decoded.try_into().ok()
+    }
+
+    pub(super) fn validate(&self) -> Result<(), ValidationFailure> {
+        let invalid = ValidationFailure::new;
+        if self
+            .username
+            .as_deref()
+            .is_none_or(|value| value.trim().is_empty() || value.contains('\0'))
+        {
+            return Err(invalid(Some("username"), "SSH requires a username"));
+        }
+        if self.host_key.as_deref() != Some("insecure") && self.host_key_sha256().is_none() {
+            return Err(invalid(
+                Some("ssh_host_key"),
+                "SSH requires a valid SHA256 host-key fingerprint or explicit insecure mode",
+            ));
+        }
+        if self.password.is_some() == self.private_key_path.is_some() {
+            return Err(invalid(
+                None,
+                "SSH requires exactly one password or private-key path",
+            ));
+        }
+        if self
+            .password
+            .as_deref()
+            .is_some_and(|value| value.contains('\0'))
+            || self
+                .private_key_passphrase
+                .as_deref()
+                .is_some_and(|value| value.contains('\0'))
+        {
+            return Err(invalid(None, "SSH credentials must not contain NUL"));
+        }
+        if let Some(path) = self.private_key_path.as_deref() {
+            if path.contains('\0') || !std::path::Path::new(path).is_absolute() {
+                return Err(invalid(
+                    Some("ssh_private_key_path"),
+                    "SSH private-key path must be absolute",
+                ));
+            }
+        } else if self.private_key_passphrase.is_some() {
+            return Err(invalid(
+                Some("ssh_private_key_passphrase"),
+                "SSH private-key passphrase requires a private-key path",
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TrojanConfig {
     pub password: Option<String>,
@@ -290,6 +376,7 @@ pub enum OutboundConfig {
     Vmess(VmessConfig),
     Vless(VlessConfig),
     Socks5(Socks5Config),
+    Ssh(SshConfig),
     Hysteria2(Hysteria2Config),
     Tuic(TuicConfig),
     Juicity(JuicityConfig),
@@ -313,6 +400,7 @@ impl OutboundConfig {
             NodeProtocol::VMess => Self::Vmess(VmessConfig::default()),
             NodeProtocol::VLess => Self::Vless(VlessConfig::default()),
             NodeProtocol::Socks5 => Self::Socks5(Socks5Config::default()),
+            NodeProtocol::Ssh => Self::Ssh(SshConfig::default()),
             NodeProtocol::Hysteria2 => Self::Hysteria2(Hysteria2Config::default()),
             NodeProtocol::Tuic => Self::Tuic(TuicConfig::default()),
             NodeProtocol::Juicity => Self::Juicity(JuicityConfig::default()),
@@ -330,6 +418,7 @@ impl OutboundConfig {
             Self::Vmess(_) => NodeProtocol::VMess,
             Self::Vless(_) => NodeProtocol::VLess,
             Self::Socks5(_) => NodeProtocol::Socks5,
+            Self::Ssh(_) => NodeProtocol::Ssh,
             Self::Hysteria2(_) => NodeProtocol::Hysteria2,
             Self::Tuic(_) => NodeProtocol::Tuic,
             Self::Juicity(_) => NodeProtocol::Juicity,
@@ -351,6 +440,7 @@ impl OutboundConfig {
             Self::AnyTls(config) => Some(&config.tls),
             Self::Shadowsocks(_)
             | Self::Socks5(_)
+            | Self::Ssh(_)
             | Self::Direct
             | Self::Block
             | Self::Chain(_) => None,
@@ -368,6 +458,7 @@ impl OutboundConfig {
             Self::AnyTls(config) => Some(&mut config.tls),
             Self::Shadowsocks(_)
             | Self::Socks5(_)
+            | Self::Ssh(_)
             | Self::Direct
             | Self::Block
             | Self::Chain(_) => None,
@@ -458,6 +549,18 @@ impl OutboundConfig {
             Self::Socks5(config) => identity_join(&[
                 config.username.as_deref().unwrap_or(""),
                 config.password.as_deref().unwrap_or(""),
+            ]),
+            Self::Ssh(config) => identity_join(&[
+                config.username.as_deref().unwrap_or(""),
+                if config.private_key_path.is_some() {
+                    "key"
+                } else {
+                    "password"
+                },
+                config.password.as_deref().unwrap_or(""),
+                config.private_key_path.as_deref().unwrap_or(""),
+                config.private_key_passphrase.as_deref().unwrap_or(""),
+                config.host_key.as_deref().unwrap_or(""),
             ]),
             Self::Hysteria2(config) => identity_join(&[config.auth.as_deref().unwrap_or("")]),
             Self::Tuic(config) => identity_join(&[

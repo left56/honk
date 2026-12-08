@@ -113,6 +113,7 @@ ipnet = "2"
 url = "2"
 percent-encoding = "2"
 aho-corasick = "1"
+makiko = "0.2.5"
 
 # Persistence (state database)
 rusqlite = { version = "0.43", features = ["bundled", "blob"] }

@@ -11,6 +11,7 @@ pub mod hysteria2;
 pub mod juicity;
 pub mod shadowsocks;
 pub mod socks5;
+pub mod ssh;
 pub(crate) mod transport;
 pub mod trojan;
 pub mod tuic;

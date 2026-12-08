@@ -147,6 +147,15 @@ static DESCRIPTORS: &[ProtocolDescriptor] = &[
         generation_runtime: GenerationRuntime::None,
         share_link_schemes: &["socks5", "socks4", "socks4a"],
     },
+    ProtocolDescriptor {
+        protocol: NodeProtocol::Ssh,
+        supports_udp: never,
+        pool_ready_streams: never,
+        pool_bare_tcp: never,
+        supports_warm: no_warm,
+        generation_runtime: GenerationRuntime::None,
+        share_link_schemes: &["ssh"],
+    },
     // QUIC-based (hy2/tuic/juicity): a pooled bare TCP is unusable — their
     // `dial_with_tcp` fails — so preconnect warmup must not deposit one (it
     // would poison the first flow).
@@ -317,6 +326,7 @@ mod tests {
             NodeProtocol::VMess,
             NodeProtocol::VLess,
             NodeProtocol::Socks5,
+            NodeProtocol::Ssh,
             NodeProtocol::Hysteria2,
             NodeProtocol::Tuic,
             NodeProtocol::Juicity,

@@ -13,6 +13,12 @@ node {
 }
 ```
 
+## SSH
+
+Use `ssh://alice:password@host:22?host_key=SHA256:...` for password authentication, or omit the password and supply `private_key_path` (an absolute path to an OpenSSH private key) and optionally `passphrase`. Percent-encode query values and credentials. The default port is 22. SSH supports TCP forwarding only; it can be the first hop of a chain.
+
+`host_key` is required: supply the server's unpadded SHA256 public-key fingerprint, or explicitly set `host_key=insecure` to skip server identity verification. Skipping verification permits impersonation and credential interception. The corresponding structured fields are `ssh_host_key`, `ssh_private_key_path`, and `ssh_private_key_passphrase`.
+
 ## Fields
 
 The Node model exposes the fields below. Share links fill the operator-facing fields from the scheme, userinfo, authority, fragment and query; structured loaders, import and runtime fill the rest. None of these fields is a separate key inside dae `node {}`: declare nodes as links or [proxy chains](#proxy-chains) under [`node {}` declarations](#node--declarations).
@@ -324,6 +330,7 @@ Identity is stable across rename, reload, and subscription refresh when the dial
 | `vmess` | — | Yes | Configurable* | AEAD with opt-in UoT v2; TCP/WS/gRPC/XHTTP and REALITY; handler requires `rprx` |
 | `vless` | — | Yes | Configurable* | Native UDP, UoT v2, H2MUX, XUDP, Mux.Cool, Encryption, REALITY, and Vision; handler requires `rprx` |
 | `socks5` | — | Yes | Yes | CONNECT and UDP ASSOCIATE |
+| `ssh` | — | Yes | No | Direct TCP forwarding; host-key fingerprint or explicit insecure mode |
 | `hysteria2` | — | Yes | Yes | QUIC/H3, salamander, brutal/BBR, and port hopping |
 | `tuic` | — | Yes | Yes | TUIC v5 over QUIC |
 | `juicity` | — | Yes | Yes | Juicity over QUIC |
@@ -913,7 +920,7 @@ A chain has no server endpoint, credential, or share-link scheme. JSON, YAML, an
 
 ## Share-link schemes
 
-Outside XHTTP, unknown query keys are ignored, so a misspelled key produces no error. XHTTP links reject unknown keys, and VLESS rejects the third-party spellings listed above.
+Outside XHTTP and SSH, unknown query keys are ignored, so a misspelled key produces no error. XHTTP and SSH links reject unknown keys, and VLESS rejects the third-party spellings listed above.
 
 | Scheme | Format and mapping |
 | --- | --- |
@@ -926,6 +933,7 @@ Outside XHTTP, unknown query keys are ignored, so a misspelled key produces no e
 | `tuic://` | TUIC userinfo and QUIC tuning above |
 | `juicity://` | Juicity userinfo and shared QUIC/TLS queries |
 | `socks5://` | SOCKS5 userinfo; `socks4://` and `socks4a://` are accepted aliases that still speak SOCKS5, so a SOCKS4-only server does not work |
+| `ssh://` | SSH userinfo and required `host_key`; see [SSH](#ssh) |
 
 In plain `method:password` userinfo the method may itself be Base64, such as `ss://YWVzLTEyOC1nY20=:password@host:port`. Userinfo that yields no method and password becomes the whole password, and the method falls back to `aes-128-gcm`.
 
