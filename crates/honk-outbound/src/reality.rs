@@ -202,8 +202,8 @@ fn reality_session_id(
     hkdf.expand(HKDF_INFO, &mut auth_key).ok()?;
 
     let mut plain = [0u8; 16];
-    // Client version: servers reject one below their minClientVer. 1.8.2 is what sing-box and mihomo send.
-    plain[..3].copy_from_slice(&[1, 8, 2]);
+    // Compatibility marker for servers enforcing a newer minimum client version.
+    plain[..3].copy_from_slice(&[26, 11, 9]);
     plain[4..8].copy_from_slice(&timestamp.to_be_bytes());
     plain[8..].copy_from_slice(short_id);
 
@@ -430,7 +430,7 @@ mod tests {
         );
         assert_eq!(
             session_id.as_slice(),
-            unhex("7cf7dbdbd3a5640bceef2afc7951caf688e887f4857ab2b59c1355022da4e0ff").as_slice()
+            unhex("67f4d0dbd3a5640bceef2afc7951caf66af20daf4c5eb20b7ad0fb10057688d1").as_slice()
         );
     }
 
